@@ -23,6 +23,7 @@ import com.alonalbert.enphase.monitor.ui.datepicker.MonthPeriod
 import com.alonalbert.enphase.monitor.ui.datepicker.Period
 import com.alonalbert.enphase.monitor.util.TimberLogger
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import timber.log.Timber
 import java.time.LocalDate
 import java.time.YearMonth
@@ -107,11 +109,27 @@ class Repository @Inject constructor(
   }
 
   suspend fun updateStats(day: LocalDate) {
-    coroutineScope {
-      launch { updateMainStats(enphaseConfig, day) }
-      launch { updateExportStats(enphaseConfig, day) }
-      launch { updateChannelUsage(day) }
-      launch { updateBatteryState(enphaseConfig) }
+    supervisorScope {
+      val tasks = listOf(
+        async { updateMainStats(enphaseConfig, day) },
+        async { updateExportStats(enphaseConfig, day) },
+        async { updateChannelUsage(day) },
+        async { updateBatteryState(enphaseConfig) },
+      )
+      val errors = tasks.mapNotNull { task ->
+        try {
+          task.await()
+          null
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Throwable) {
+          e
+        }
+      }
+      errors.firstOrNull()?.let { first ->
+        errors.drop(1).forEach(first::addSuppressed)
+        throw first
+      }
     }
   }
 

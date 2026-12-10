@@ -19,7 +19,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpRedirect
+import io.ktor.client.plugins.HttpRequestRetry
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpResponseValidator
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
@@ -284,6 +287,17 @@ class Enphase(
           prettyPrint = true
           isLenient = true
         })
+      }
+      install(HttpTimeout) {
+        connectTimeoutMillis = 15.seconds.inWholeMilliseconds
+        socketTimeoutMillis = 30.seconds.inWholeMilliseconds
+        requestTimeoutMillis = 60.seconds.inWholeMilliseconds
+      }
+      install(HttpRequestRetry) {
+        retryOnExceptionIf(maxRetries = 2) { request, cause ->
+          request.url.host == ENPHASE_DOMAIN && (cause is IOException || cause is HttpRequestTimeoutException)
+        }
+        exponentialDelay()
       }
       // Enable redirect for all methods
       install(HttpRedirect) {
